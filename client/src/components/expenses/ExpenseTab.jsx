@@ -19,6 +19,7 @@ import ExpenseFormModal, { EXPENSE_CATEGORIES } from './ExpenseFormModal';
 import { expenseApi } from '../../api/expenseApi';
 import { useToast } from '../../context/ToastContext';
 import { formatCurrency } from '../../utils/currency';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 
 export default function ExpenseTab({ trip, participants = [], onRefreshTrip }) {
   const { showToast } = useToast();
@@ -233,7 +234,7 @@ export default function ExpenseTab({ trip, participants = [], onRefreshTrip }) {
                       {exp.receiptUrl && (
                         <button
                           type="button"
-                          onClick={() => setReceiptPreview(exp.receiptUrl)}
+                          onClick={() => setReceiptPreview(resolveAssetUrl(exp.receiptUrl))}
                           title="View receipt"
                           className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/40 cursor-pointer"
                         >

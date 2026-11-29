@@ -12,6 +12,11 @@ import notificationRoutes from './routes/notificationRoutes.js';
 
 const app = express();
 
+const allowedOrigins = env.clientUrl
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 // Security & HTTP request logging middleware
 app.use(
   helmet({
@@ -20,7 +25,14 @@ app.use(
 );
 app.use(
   cors({
-    origin: env.clientUrl,
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized) || allowedOrigins.includes('*')) {
+        return callback(null, true);
+      }
+      return callback(new ApiError(403, `CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
   })
 );
@@ -35,7 +47,15 @@ app.use(express.urlencoded({ extended: true }));
 // Serve uploaded receipt images
 app.use('/uploads', express.static(UPLOADS_DIR));
 
-// Health check endpoint
+// Root & Health check endpoints
+app.get('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    app: 'TripSplit API',
+    health: '/api/health',
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.status(200).json({
     success: true,
