@@ -110,7 +110,13 @@ const expenseSchema = new mongoose.Schema(
 );
 
 expenseSchema.index({ tripId: 1, expenseDate: -1 });
-expenseSchema.index({ tripId: 1, clientTempId: 1 }, { unique: true, sparse: true });
+expenseSchema.index(
+  { tripId: 1, clientTempId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { clientTempId: { $type: 'string' } },
+  }
+);
 
 const Expense = mongoose.model('Expense', expenseSchema);
 
