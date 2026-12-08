@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Smartphone,
@@ -9,6 +9,7 @@ import {
   ArrowRight,
   GitBranch,
   X,
+  Info,
 } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
@@ -31,6 +32,9 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
   const { showToast } = useToast();
   const cur = trip.currency || 'INR';
 
+  const [viewMode, setViewMode] = useState('direct'); // 'direct' | 'simplified'
+  const [personFilter, setPersonFilter] = useState('all');
+  const [directDebts, setDirectDebts] = useState([]);
   const [suggestedPlan, setSuggestedPlan] = useState([]);
   const [settlements, setSettlements] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,6 +56,7 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
     setLoading(true);
     try {
       const res = await settlementApi.getOverview(trip.id);
+      setDirectDebts(res.directDebts || []);
       setSuggestedPlan(res.suggestedPlan || []);
       setSettlements(res.settlements || []);
     } catch (error) {
@@ -65,6 +70,16 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
     loadOverview();
   }, [loadOverview]);
 
+  const activeList = useMemo(() => {
+    const base = viewMode === 'direct' ? directDebts : suggestedPlan;
+    if (personFilter === 'all') return base;
+    return base.filter(
+      (t) =>
+        String(t.fromParticipantId) === String(personFilter) ||
+        String(t.toParticipantId) === String(personFilter)
+    );
+  }, [viewMode, directDebts, suggestedPlan, personFilter]);
+
   const openRecordModal = (prefill = null) => {
     if (prefill) {
       setForm({
@@ -73,7 +88,10 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
         amountRupees: (prefill.amountPaise / 100).toString(),
         paymentMethod: 'upi',
         status: 'paid',
-        notes: '',
+        notes:
+          prefill.breakdown?.length > 0
+            ? prefill.breakdown.map((b) => b.title).slice(0, 3).join(', ')
+            : '',
       });
     } else {
       setForm({
@@ -160,7 +178,7 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
     statusFilter === 'all' ? true : st.status === statusFilter
   );
 
-  const whatsappUrl = buildWhatsAppShareUrl({ trip, suggestedPlan });
+  const whatsappUrl = buildWhatsAppShareUrl({ trip, suggestedPlan: activeList });
 
   if (loading) {
     return (
@@ -177,10 +195,10 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            Smart Settlement Plan
+            Who Owes Whom &amp; Settlements
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Minimized transfers calculated automatically without altering original expenses.
+            Switch between exact bill-by-bill debts and simplified minimum transfers.
           </p>
         </div>
 
@@ -198,16 +216,75 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
         </div>
       </div>
 
-      {/* Suggested Min-Cash-Flow Transfers */}
-      {suggestedPlan.length === 0 ? (
+      {/* Mode Switcher + Person Filter */}
+      <Card className="p-4 space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setViewMode('direct')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'direct'
+                  ? 'bg-white text-indigo-600 shadow-xs dark:bg-slate-900 dark:text-indigo-400'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Exact Per-Bill ({directDebts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('simplified')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'simplified'
+                  ? 'bg-white text-indigo-600 shadow-xs dark:bg-slate-900 dark:text-indigo-400'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Simplified Min-Transfers ({suggestedPlan.length})
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Filter person:
+            </label>
+            <select
+              value={personFilter}
+              onChange={(e) => setPersonFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="all">All Members</option>
+              {participants.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <Info className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+          {viewMode === 'direct'
+            ? 'Showing exact amounts owed directly to each person who paid for your bills (e.g. Cake ₹80 to Sahil, then Sujal, Saish separately).'
+            : 'Simplified mode combines everyone’s balances across all bills into fewer total payments (your net total stays the exact same).'}
+        </p>
+      </Card>
+
+      {/* Transfers List */}
+      {activeList.length === 0 ? (
         <EmptyState
           icon={CheckCircle2}
-          title="All debts are settled!"
-          description="Every participant in this trip currently has a ₹0.00 net balance."
+          title={personFilter === 'all' ? 'All debts are settled!' : 'No pending transfers for this person'}
+          description={
+            personFilter === 'all'
+              ? 'Every participant in this trip currently has a ₹0.00 net balance.'
+              : 'This member has no remaining outgoing or incoming transfers in this view.'
+          }
         />
       ) : (
         <div className="space-y-3">
-          {suggestedPlan.map((t, idx) => {
+          {activeList.map((t, idx) => {
             const upiLink = buildUpiPaymentLink({
               upiId: t.toUpiId,
               payeeName: t.toName,
@@ -220,7 +297,7 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
                 key={`${t.fromParticipantId}-${t.toParticipantId}-${idx}`}
                 className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-start gap-3">
                   <div
                     className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
                     style={{ backgroundColor: t.fromAvatarColor || '#4F46E5' }}
@@ -233,9 +310,28 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
                       <ArrowRight className="h-4 w-4 text-indigo-500" />
                       <span>{t.toName}</span>
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {t.toUpiId ? `Receiver UPI: ${t.toUpiId}` : 'Suggested minimal transfer'}
-                    </p>
+
+                    {t.breakdown && t.breakdown.length > 0 ? (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {t.breakdown.map((item, bIdx) => (
+                          <span
+                            key={bIdx}
+                            className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          >
+                            {item.title}: {formatCurrency(item.amountPaise, cur, false)}
+                          </span>
+                        ))}
+                        {t.offsetTotalPaise > 0 && (
+                          <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                            Netted -{formatCurrency(t.offsetTotalPaise, cur, false)}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {t.toUpiId ? `Receiver UPI: ${t.toUpiId}` : 'Simplified group transfer'}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -274,7 +370,7 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
       )}
 
       {/* Who-Owes-Whom Visual Graph */}
-      {suggestedPlan.length > 0 && (
+      {activeList.length > 0 && (
         <Card className="p-5">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -283,9 +379,11 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
                 Who Owes Whom Graph
               </h3>
             </div>
-            <Badge tone="indigo">{suggestedPlan.length} simplified paths</Badge>
+            <Badge tone="indigo">
+              {activeList.length} {viewMode === 'direct' ? 'direct' : 'simplified'} paths
+            </Badge>
           </div>
-          <WhoOwesWhomGraph transfers={suggestedPlan} currency={cur} />
+          <WhoOwesWhomGraph transfers={activeList} currency={cur} />
         </Card>
       )}
 
@@ -504,4 +602,3 @@ export default function SettlementTab({ trip, participants = [], onRefreshTrip }
     </div>
   );
 }
-

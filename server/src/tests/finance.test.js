@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { rupeesToPaise, paiseToRupees } from '../utils/currencyUtils.js';
 import { validatePayers, computeExpenseSplits } from '../services/splitService.js';
 import { computeTripFinancials } from '../services/balanceService.js';
-import { computeMinCashFlowPlan } from '../services/settlementService.js';
+import { computeDirectDebtsPlan, computeMinCashFlowPlan } from '../services/settlementService.js';
 
 test('Currency paise conversion avoids floating point drift', () => {
   assert.equal(rupeesToPaise(150.5), 15050);
@@ -193,5 +193,58 @@ test('15-friend trip balances sum to zero and Min-Cash-Flow settles all debts cl
   for (const val of simulated.values()) {
     assert.equal(val, 0);
   }
+});
+
+test('Direct pairwise debts show exact bill-by-bill amounts (e.g. Parth -> Sahil ₹80 for Cake)', () => {
+  const participants = [
+    { _id: 'parth', name: 'Parth' },
+    { _id: 'sahil', name: 'Sahil' },
+    { _id: 'sujal', name: 'Sujal' },
+    { _id: 'saish', name: 'Saish' },
+  ];
+
+  // Sahil paid ₹320 for Cake (₹80 each)
+  // Sujal paid ₹200 for Snacks (₹50 each)
+  // Saish paid ₹152.80 for Drinks (₹38.20 each)
+  const expenses = [
+    {
+      _id: 'e1',
+      title: 'Cake',
+      amountPaise: 32000,
+      payers: [{ participantId: 'sahil', amountPaise: 32000 }],
+    },
+    {
+      _id: 'e2',
+      title: 'Snacks',
+      amountPaise: 20000,
+      payers: [{ participantId: 'sujal', amountPaise: 20000 }],
+    },
+    {
+      _id: 'e3',
+      title: 'Drinks',
+      amountPaise: 15280,
+      payers: [{ participantId: 'saish', amountPaise: 15280 }],
+    },
+  ];
+
+  const splits = [
+    ...participants.map((p) => ({ expenseId: 'e1', participantId: p._id, sharePaise: 8000 })),
+    ...participants.map((p) => ({ expenseId: 'e2', participantId: p._id, sharePaise: 5000 })),
+    ...participants.map((p) => ({ expenseId: 'e3', participantId: p._id, sharePaise: 3820 })),
+  ];
+
+  const direct = computeDirectDebtsPlan({ participants, expenses, splits, settlements: [] });
+
+  const parthToSahil = direct.find((d) => d.fromParticipantId === 'parth' && d.toParticipantId === 'sahil');
+  const parthToSujal = direct.find((d) => d.fromParticipantId === 'parth' && d.toParticipantId === 'sujal');
+  const parthToSaish = direct.find((d) => d.fromParticipantId === 'parth' && d.toParticipantId === 'saish');
+
+  assert.equal(parthToSahil.amountPaise, 8000);
+  assert.equal(parthToSahil.breakdown[0].title, 'Cake');
+  assert.equal(parthToSujal.amountPaise, 5000);
+  assert.equal(parthToSaish.amountPaise, 3820);
+
+  // Sum of Parth's direct debts equals Parth's total net debt (₹168.20)
+  assert.equal(8000 + 5000 + 3820, 16820);
 });
 

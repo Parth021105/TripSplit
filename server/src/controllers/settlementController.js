@@ -3,7 +3,10 @@ import TripParticipant from '../models/TripParticipant.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { loadTripFinancialSnapshot } from '../services/tripDataHelper.js';
-import { computeMinCashFlowPlan } from '../services/settlementService.js';
+import {
+  computeDirectDebtsPlan,
+  computeMinCashFlowPlan,
+} from '../services/settlementService.js';
 import { notifyUser } from '../services/notificationService.js';
 import { formatCurrencyFromPaise } from '../utils/currencyUtils.js';
 
@@ -12,12 +15,17 @@ import { formatCurrencyFromPaise } from '../utils/currencyUtils.js';
  * Returns optimized Min-Cash-Flow suggested transfers, recorded settlements, and balances.
  */
 export const getSettlementOverview = asyncHandler(async (req, res) => {
-  const { participants, settlements, financials } = await loadTripFinancialSnapshot(
-    req.trip._id
-  );
+  const { participants, expenses, splits, settlements, financials } =
+    await loadTripFinancialSnapshot(req.trip._id);
   const participantMap = new Map(participants.map((p) => [String(p._id), p]));
 
   const suggestedPlan = computeMinCashFlowPlan(financials.participantBalances);
+  const directDebts = computeDirectDebtsPlan({
+    participants,
+    expenses,
+    splits,
+    settlements,
+  });
 
   const enrichedSettlements = settlements.map((st) => {
     const fromP = participantMap.get(String(st.fromParticipantId));
@@ -35,6 +43,7 @@ export const getSettlementOverview = asyncHandler(async (req, res) => {
 
   res.status(200).json({
     success: true,
+    directDebts,
     suggestedPlan,
     settlements: enrichedSettlements,
     balances: financials.participantBalances,
